@@ -525,11 +525,35 @@ function setState(st){
 }
 let timers=[],raf=0,sp=null;
 const T=(fn,ms)=>{const id=setTimeout(fn,ms);timers.push(id);return id;};
-function clearAll(){timers.forEach(clearTimeout);timers=[];cancelAnimationFrame(raf);sp=null;
-  if('speechSynthesis' in window)speechSynthesis.cancel();
-  if(recognition){try{recognition.abort();}catch(e){} recognition=null;}
-  const jaw=$('#jaw'),eyes=$('#eyes');if(jaw)jaw.style.transform='';if(eyes)eyes.style.opacity='';
-  const bar=$('#rbar');bar.style.transition='none';bar.style.transform='scaleX(0)';
+let speechGeneration=0, speechStartTimer=null, activeUtterance=null;
+
+
+
+  speechGeneration++;
+
+  if(speechStartTimer){
+    clearTimeout(speechStartTimer);
+    speechStartTimer=null;
+  }
+
+  activeUtterance=null;
+
+  if('speechSynthesis' in window){
+    try{speechSynthesis.cancel();}catch(e){}
+  }
+
+  if(recognition){
+    try{recognition.abort();}catch(e){}
+    recognition=null;
+  }
+
+  const jaw=$('#jaw'),eyes=$('#eyes');
+  if(jaw)jaw.style.transform='';
+  if(eyes)eyes.style.opacity='';
+
+  const bar=$('#rbar');
+  bar.style.transition='none';
+  bar.style.transform='scaleX(0)';
 }
 function cap(text,mute){const c=$('#caption');c.className='caption show'+(mute?' mute':'');c.textContent=text;}
 function capHide(){$('#caption').classList.remove('show');}
@@ -560,6 +584,63 @@ function renderWords(n){
   c.innerHTML='<span class="said">'+w.slice(0,n+1).join(' ')+'</span> <span class="rest">'+w.slice(n+1).join(' ')+'</span>';
 }
 function speak(text){
+  text=String(text||'').trim();
+  if(!text)return;
+
+  clearAll();
+  const generation=speechGeneration;
+  setState('speaking');
+
+  const words=text.split(/\s+/);
+  const wd=Math.max(210,470-S.speed*2.4);
+
+  sp={words,wd,t0:performance.now(),dur:words.length*wd+700,idx:0};
+  renderWords(0);
+  raf=requestAnimationFrame(frame);
+
+  if(!('speechSynthesis' in window)){
+    setState('idle');
+    return;
+  }
+
+  const utterance=new SpeechSynthesisUtterance(text);
+  activeUtterance=utterance;
+
+  const voice=chosenVoice();
+  if(voice)utterance.voice=voice;
+
+  utterance.lang=S.voice==='british'?'en-GB':
+    S.voice==='indian'?'en-IN':'en-US';
+
+  utterance.rate=0.88+(S.speed/100)*0.18;
+  utterance.pitch=0.96;
+  utterance.volume=1;
+
+  const finish=()=>{
+    if(generation!==speechGeneration)return;
+    activeUtterance=null;
+    sp=null;
+    cancelAnimationFrame(raf);
+    const jaw=$('#jaw'),eyes=$('#eyes');
+    if(jaw)jaw.style.transform='';
+    if(eyes)eyes.style.opacity='';
+    capHide();
+    setState('idle');
+  };
+
+  utterance.onend=finish;
+  utterance.onerror=finish;
+
+  speechStartTimer=setTimeout(()=>{
+    speechStartTimer=null;
+    if(generation!==speechGeneration)return;
+    try{
+      speechSynthesis.speak(utterance);
+    }catch(e){
+      finish();
+    }
+  },140);
+}{
   clearAll();setState('speaking');
   const words=text.split(' '),wd=Math.max(210,470-S.speed*2.4);
   sp={words,wd,t0:performance.now(),dur:words.length*wd+700,idx:0};
